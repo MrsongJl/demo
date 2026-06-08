@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D 五子棋 · Gomoku 3D</title>
+  <meta name="description" content="3D 五子棋 - 支持人机对战和人人对战的在线五子棋游戏">
+  <meta name="keywords" content="五子棋, Gomoku, 3D游戏, 在线游戏, AI对战">
+  <meta name="theme-color" content="#12141c">
+  <meta property="og:title" content="3D 五子棋 · Gomoku 3D">
+  <meta property="og:description" content="支持人机对战和人人对战的 3D 五子棋游戏">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="./og-image.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="3D 五子棋 · Gomoku 3D">
+  <meta name="twitter:description" content="支持人机对战和人人对战的 3D 五子棋游戏">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="icon" type="image/png" sizes="16x16" href="./favicon-16x16.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+  <link rel="modulepreload" href="https://unpkg.com/three@0.160.0/build/three.module.js">
+  <style>
+    :root {
+      --panel-bg: rgba(20, 24, 33, 0.82);
+      --panel-border: rgba(255, 255, 255, 0.12);
+      --accent: #f0b35b;
+      --text: #eef1f6;
+      --muted: #9aa3b2;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; }
+    body {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      background: radial-gradient(circle at 50% 30%, #2a3040 0%, #12141c 70%, #0a0b10 100%);
+      color: var(--text);
+    }
+    #scene { position: fixed; inset: 0; display: block; }
+
+    #fxLayer {
+      position: fixed; inset: 0; overflow: hidden;
+      pointer-events: none; z-index: 9;
+    }
+    .battle-fx {
+      position: absolute;
+      left: 50%; top: 50%;
+      transform: translate(-50%, -50%);
+      display: grid;
+      place-items: center;
+      min-width: 220px;
+      will-change: transform, opacity;
+      animation: battleFxRise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+    }
+    .battle-fx.black { color: #f0b35b; }
+    .battle-fx.white { color: #dce8ff; }
+    .battle-fx .fx-flash {
+      position: absolute;
+      width: 180px; height: 180px;
+      border-radius: 50%;
+      opacity: 0;
+      filter: blur(6px);
+      animation: battleFxFlash 0.7s ease-out forwards;
+    }
+    .battle-fx.black .fx-flash {
+      background: radial-gradient(circle, rgba(240,179,91,0.42) 0%, rgba(240,179,91,0.12) 45%, rgba(240,179,91,0) 72%);
+    }
+    .battle-fx.white .fx-flash {
+      background: radial-gradient(circle, rgba(220,232,255,0.46) 0%, rgba(152,187,255,0.16) 45%, rgba(152,187,255,0) 72%);
+    }
+    .battle-fx .fx-side {
+      position: relative;
+      font-size: 12px;
+      letter-spacing: 6px;
+      color: rgba(255,255,255,0.72);
+      margin-bottom: 6px;
+      text-transform: uppercase;
+    }
+    .battle-fx .fx-text {
+      position: relative;
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: 4px;
+      text-shadow: 0 0 18px rgba(0,0,0,0.45), 0 0 24px currentColor;
+      white-space: nowrap;
+    }
+    .battle-fx .fx-line {
+      position: relative;
+      width: 120px; height: 2px;
+      margin-top: 10px;
+      border-radius: 999px;
+      background: currentColor;
+      box-shadow: 0 0 14px currentColor;
+      transform-origin: center;
+      animation: battleFxLine 0.75s ease-out forwards;
+    }
+    @keyframes battleFxRise {
+      0% { opacity: 0; transform: translate(-50%, -38%) scale(0.82); }
+      18% { opacity: 1; }
+      72% { opacity: 1; }
+      100% { opacity: 0; transform: translate(-50%, -56%) scale(1.06); }
+    }
+    @keyframes battleFxFlash {
+      0% { opacity: 0; transform: scale(0.4); }
+      20% { opacity: 1; }
+      100% { opacity: 0; transform: scale(1.35); }
+    }
+    @keyframes battleFxLine {
+      0% { opacity: 0; transform: scaleX(0.2); }
+      30% { opacity: 1; }
+      100% { opacity: 0; transform: scaleX(1.45); }
+    }
+
+    /* 顶部标题 */
+    #title {
+      position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
+      font-size: 20px; font-weight: 700; letter-spacing: 4px;
+      text-shadow: 0 2px 12px rgba(0,0,0,0.6);
+      pointer-events: none; user-select: none;
+    }
+    #title span { color: var(--accent); }
+
+    /* 控制面板 */
+    #panel {
+      position: fixed; top: 18px; left: 18px;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      width: 220px;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 8px 30px rgba(0,0,0,0.45);
+    }
+    .turn-row {
+      display: flex; align-items: center; gap: 10px;
+      margin-bottom: 14px;
+    }
+    .turn-label { font-size: 13px; color: var(--muted); }
+    .turn-dot {
+      width: 22px; height: 22px; border-radius: 50%;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.5), inset 0 2px 4px rgba(255,255,255,0.25);
+      transition: background 0.25s;
+    }
+    .turn-dot.black { background: radial-gradient(circle at 35% 30%, #555, #000); }
+    .turn-dot.white { background: radial-gradient(circle at 35% 30%, #fff, #b8b8b8); }
+    .turn-text { font-size: 15px; font-weight: 600; }
+
+    .btn-group { display: flex; flex-direction: column; gap: 9px; }
+    button {
+      font-family: inherit; font-size: 14px; font-weight: 600;
+      color: var(--text); cursor: pointer;
+      background: rgba(255,255,255,0.08);
+      border: 1px solid var(--panel-border);
+      border-radius: 10px; padding: 10px 12px;
+      transition: all 0.18s;
+    }
+    button:hover { background: rgba(240,179,91,0.18); border-color: var(--accent); box-shadow: 0 0 12px rgba(240,179,91,0.25); }
+    button:active { transform: scale(0.97); }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    #hint {
+      margin-top: 14px; font-size: 12px; line-height: 1.6; color: var(--muted);
+    }
+
+    /* 胜利提示 */
+    #overlay {
+      position: fixed; inset: 0; display: none;
+      align-items: center; justify-content: center;
+      background: rgba(8, 10, 16, 0.55); backdrop-filter: blur(4px);
+      z-index: 10;
+    }
+    #overlay.show { display: flex; }
+    #winCard {
+      background: var(--panel-bg);
+      border: 1px solid var(--accent);
+      border-radius: 18px; padding: 32px 40px; text-align: center;
+      box-shadow: 0 12px 50px rgba(0,0,0,0.6);
+      animation: pop 0.3s ease;
+    }
+    @keyframes pop { from { transform: scale(0.8); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+    #winCard h2 { font-size: 26px; margin-bottom: 8px; }
+    #winCard h2 span { color: var(--accent); }
+    #winCard p { color: var(--muted); font-size: 14px; margin-bottom: 20px; }
+
+    #splash {
+      position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle at 50% 30%, #2a3040 0%, #12141c 70%, #0a0b10 100%);
+      z-index: 100; transition: opacity 0.6s ease, transform 0.6s ease;
+    }
+    #splash.hide { opacity: 0; transform: translateY(-40px); pointer-events: none; }
+    #splashContent { text-align: center; animation: splashFadeIn 1s ease forwards; }
+    @keyframes splashFadeIn { from { opacity: 0; transform: scale(0.9); } to { opacity: 1; transform: scale(1); } }
+    #splashLogo {
+      font-size: 42px; font-weight: 800; letter-spacing: 6px; color: var(--accent);
+      text-shadow: 0 0 30px rgba(240,179,91,0.4); animation: splashGlow 2s ease-in-out infinite alternate;
+    }
+    @keyframes splashGlow { from { text-shadow: 0 0 20px rgba(240,179,91,0.3); } to { text-shadow: 0 0 40px rgba(240,179,91,0.6); } }
+    #splashSub { font-size: 16px; color: var(--muted); letter-spacing: 8px; margin-top: 8px; margin-bottom: 32px; }
+    #splashProgress { width: 200px; height: 4px; background: rgba(255,255,255,0.1); border-radius: 2px; margin: 0 auto; overflow: hidden; }
+    #splashBar { width: 0%; height: 100%; background: var(--accent); border-radius: 2px; transition: width 0.3s ease; }
+    #splashHint { margin-top: 24px; font-size: 12px; color: var(--muted); opacity: 0; animation: splashHintShow 0.5s ease 1.5s forwards; }
+    @keyframes splashHintShow { to { opacity: 1; } }
+    .thinking-indicator { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); animation: thinkingPulse 1.2s ease-in-out infinite; }
+    @keyframes thinkingPulse { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
+    .confetti { position: absolute; width: 8px; height: 8px; opacity: 0; animation: confettiFall 2.5s ease-out forwards; }
+    @keyframes confettiFall { 0% { transform: translateY(-20px) rotate(0deg); opacity: 1; } 100% { transform: translateY(100vh) rotate(720deg); opacity: 0; } }
+  </style>
+  <!-- importmap：通过 CDN 引入 three 及其插件 -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="splash">
+    <div id="splashContent">
+      <div id="splashLogo">3D 五子棋</div>
+      <div id="splashSub">Gomoku 3D</div>
+      <div id="splashProgress"><div id="splashBar"></div></div>
+      <div id="splashHint">点击任意处开始</div>
+    </div>
+  </div>
+  <canvas id="scene"></canvas>
+
+  <div id="title">3D 五子棋 <span>· Gomoku</span></div>
+
+  <div id="panel">
+    <div class="turn-row">
+      <span class="turn-label">当前回合</span>
+      <div id="turnDot" class="turn-dot black"></div>
+      <span id="turnText" class="turn-text">黑棋</span>
+    </div>
+    <div class="btn-group">
+      <button id="modeBtn">🤖 切换为人机模式</button>
+      <button id="undoBtn">↩ 悔棋</button>
+      <button id="restartBtn">⟳ 重新开始</button>
+    </div>
+    <div id="audioControls" style="margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--panel-border);">
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+        <label style="font-size: 12px; color: var(--muted); cursor: pointer;">
+          <input type="checkbox" id="sfxToggle" checked style="margin-right: 6px;"> 🔊 音效
+        </label>
+        <label style="font-size: 12px; color: var(--muted); cursor: pointer;">
+          <input type="checkbox" id="bgmToggle" checked style="margin-right: 6px;"> 🎵 背景音乐
+        </label>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span style="font-size: 11px; color: var(--muted);">音量</span>
+        <input type="range" id="volumeSlider" min="0" max="100" value="50" style="flex: 1; height: 4px; accent-color: var(--accent);">
+        <span id="volumeValue" style="font-size: 11px; color: var(--muted); width: 30px;">50%</span>
+      </div>
+    </div>
+    <div id="hint">
+      • 点击交叉点落子<br />
+      • 拖拽旋转视角，滚轮缩放<br />
+      • 黑先白后交替
+    </div>
+  </div>
+
+  <div id="fxLayer" aria-hidden="true"></div>
+
+  <div id="overlay">
+    <div id="winCard">
+      <h2><span id="winnerText">黑棋</span> 获胜！</h2>
+      <p>五子连珠，恭喜！</p>
+      <button id="playAgainBtn">再来一局</button>
+    </div>
+  </div>
+
+  <script type="module" src="./gomoku3d.js"></script>
+</body>
+</html>
